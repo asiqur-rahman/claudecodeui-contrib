@@ -183,6 +183,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     // left open to steer into.
     supportsSideQuestions: false,
     supportsSteering: false,
+    supportsContextClearing: false,
   },
 };
 
