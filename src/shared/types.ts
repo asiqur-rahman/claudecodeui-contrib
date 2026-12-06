@@ -406,6 +406,8 @@ export type ChatMessage = {
   compact?: CompactionInfo;
   /** The summary that compaction produced, folded into the row above rather than left loose. */
   compactSummary?: string;
+  /** Set on the row marking where the session's context was cleared, so it is drawn as a divider. */
+  contextCleared?: boolean;
   isSubagentContainer?: boolean;
   /** The agent this row spawned, when it spawned one. Its presence is what makes a row a subagent container. */
   subagent?: SubagentInfo;
@@ -480,6 +482,10 @@ export type SessionEstablishedContext = {
   provider: LLMProvider;
   project: Project;
   summary?: string | null;
+  /** The model, effort and permission mode the session was created with. */
+  selection?: { model?: unknown; effort?: unknown; permissionMode?: unknown };
+  /** The New Session trigger the send started under. */
+  newSessionTrigger?: number;
 };
 
 /** The result returned for a tool call, carrying its content, error flag, timestamp and any provider-specific extras that the tool renderers read. */
@@ -609,6 +615,8 @@ export type NormalizedMessage = {
   isCompactSummary?: boolean;
   /** Set by the provider on the row that stands in for a compaction. */
   compact?: CompactionInfo;
+  /** Set by the server on the row marking where the session's context was cleared. */
+  contextCleared?: boolean;
   images?: Array<{ path?: string; data?: string; name?: string }>;
   files?: Array<{ path?: string; name?: string; mimeType?: string; size?: number }>;
   toolName?: string;
@@ -753,6 +761,16 @@ type MessageKind =
 // ---------------------------
 
 //----------------- CHAT COMPOSER ------------
+
+/**
+ * A file the chat composer refused to attach, with why: `too-large` is over the size limit,
+ * `too-many` arrived after the composer was full. The composer hook produces these and the
+ * composer lists them in a dismissible notice, since a refused file never becomes an attachment chip.
+ */
+export type AttachmentRejection = {
+  fileName: string;
+  reason: 'too-large' | 'too-many';
+};
 
 /** Result payload of the chat `/model` slash command, describing the session's current provider and model plus the model catalog it may switch to, used to populate the command modal's model picker. */
 export type ModelCommandData = {
@@ -1321,6 +1339,8 @@ export type Plugin = {
   entry: string;
   server: string | null;
   permissions: string[];
+  /** Tool names, or prefixes ending in `*`, whose chat rows this plugin renders via its module's `renderTool`. */
+  toolRenderers?: string[];
   enabled: boolean;
   serverRunning: boolean;
   dirName: string;
@@ -1669,6 +1689,8 @@ export type SessionRowActions = {
 };
 
 export type SidebarProjectListProps = SessionRowActions & {
+  /** Running supplies its complete eligible slice; only Projects augments it with off-page pins. */
+  includeOffPagePins?: boolean;
   projects: Project[];
   filteredProjects: Project[];
   selectedProject: Project | null;
@@ -1750,6 +1772,9 @@ export type RecentConversationListItem = Pick<
   ArchivedSessionListItem,
   'sessionId' | 'provider' | 'projectId' | 'projectDisplayName' | 'sessionTitle' | 'lastActivity'
 >;
+
+/** Pin summaries include canonical ancestry so Projects can attach forks outside the loaded page. */
+export type PinnedConversationListItem = RecentConversationListItem & Pick<ProjectSession, 'forkedFromSessionId' | 'forkAncestors'>;
 
 /**
  * The rename the sidebar currently has open, if any.
