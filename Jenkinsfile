@@ -222,18 +222,25 @@ pipeline {
         // returns its raw value directly (not a map) -- must capture it
         // explicitly or RELEASE_VERSION would be empty in the next stage.
         //
-        // Wrapped in its own timeout so silence has a safe default: no
-        // approval within 15 minutes means "don't push", not "wait
-        // forever" (the input step has no deadline of its own) and not
-        // "fail the build" (the pipeline's own 60-minute timeout would
-        // otherwise eventually abort the whole run). Catching the
-        // interruption here and leaving RELEASE_VERSION unset lets the
-        // next stage's `when` skip the push cleanly instead.
+        // Wrapped in its own timeout so silence has a defined outcome and the
+        // build neither waits forever (the input step has no deadline of its
+        // own) nor trips the pipeline's own 60-minute timeout. If nobody
+        // answers within 15 minutes the push goes ahead with the suggested
+        // version (SUGGESTED_VERSION, from package.json) so an unattended
+        // build still releases. A person who answers gets exactly the version
+        // they typed; a person who aborts, or any other interruption, skips
+        // the push (RELEASE_VERSION stays unset and the next stage's `when`
+        // skips it cleanly).
+        //
+        // Telling a timeout apart from a person's abort needs the interruption
+        // cause: ExceededTimeout is the timeout step's own. If Jenkins' script
+        // sandbox rejects the class check on first run, approve the signature
+        // once under Manage Jenkins > In-process Script Approval.
         script {
           try {
             timeout(time: 15, unit: 'MINUTES') {
               env.RELEASE_VERSION = input(
-                message: "Push asiqurrahman/cloudcli-ui to Docker Hub as :production + :${env.SUGGESTED_VERSION}?",
+                message: "Push asiqurrahman/cloudcli-ui to Docker Hub as :production + :${env.SUGGESTED_VERSION}? (auto-pushes ${env.SUGGESTED_VERSION} in 15 minutes if nobody answers)",
                 ok: 'Push',
                 parameters: [
                   string(
@@ -244,10 +251,18 @@ pipeline {
                 ]
               )
             }
-          } catch (err) {
-            env.RELEASE_VERSION = null
-            currentBuild.result = 'ABORTED'
-            echo 'No approval within 15 minutes (or approval was declined) -- skipping the Docker Hub push.'
+          } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException err) {
+            boolean timedOut = err.getCauses().any {
+              it instanceof org.jenkinsci.plugins.workflow.steps.TimeoutStepExecution.ExceededTimeout
+            }
+            if (timedOut) {
+              env.RELEASE_VERSION = env.SUGGESTED_VERSION
+              echo "No answer within 15 minutes -- pushing the suggested version ${env.SUGGESTED_VERSION}."
+            } else {
+              env.RELEASE_VERSION = null
+              currentBuild.result = 'ABORTED'
+              echo 'Push declined or aborted -- skipping the Docker Hub push.'
+            }
           }
         }
       }
